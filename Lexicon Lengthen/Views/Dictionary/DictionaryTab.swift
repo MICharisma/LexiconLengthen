@@ -7,6 +7,8 @@ struct DictionaryTab: View {
     @Query(sort: \Spelling.textLowercase) private var spellings: [Spelling]
     @Query private var lexiconEntries: [UserLexiconEntry]
 
+    @AppStorage("dictionarySortOrder") private var sortOrderRaw = WordSortOrder.alphabetical.rawValue
+    @State private var randomSeed: UInt64 = UInt64.random(in: 1...UInt64.max)
     @State private var searchText = ""
     @State private var selectedWord: Word?
     @State private var showingAddWord = false
@@ -15,12 +17,30 @@ struct DictionaryTab: View {
     @State private var showingPreferences = false
     @State private var starterError: String?
 
+    private var sortOrder: WordSortOrder {
+        WordSortOrder(rawValue: sortOrderRaw) ?? .alphabetical
+    }
+
+    private var sortOrderBinding: Binding<WordSortOrder> {
+        Binding(
+            get: { sortOrder },
+            set: { newValue in
+                if newValue == .random {
+                    randomSeed = UInt64.random(in: 1...UInt64.max)
+                }
+                sortOrderRaw = newValue.rawValue
+            }
+        )
+    }
+
     private var words: [Word] {
         let term = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         let members = LexiconWordService.lexiconWordIDs(from: lexiconEntries)
-        return spellings
+        let matching = spellings
             .filter { term.isEmpty || $0.text.localizedCaseInsensitiveContains(term) }
             .flatMap { $0.words.filter { members.contains($0.id) } }
+        let addedDates = sortOrder == .newest ? WordSortOrder.addedDates(from: lexiconEntries) : [:]
+        return sortOrder.sorted(matching, addedDates: addedDates, randomSeed: randomSeed)
     }
 
     var body: some View {
@@ -59,6 +79,7 @@ struct DictionaryTab: View {
 
     @ToolbarContentBuilder private var actions: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
+            WordSortMenu(sortOrder: sortOrderBinding, randomSeed: $randomSeed)
             Button("Library", systemImage: "books.vertical") { showingLibrary = true }
             Button("Topics", systemImage: "tag") { showingTopics = true }
             Button("Preferences", systemImage: "gearshape") { showingPreferences = true }
@@ -79,23 +100,43 @@ struct DictionaryTab: View {
                         .listRowBackground(Color.clear)
                         .listRowInsets(EdgeInsets())
                 } else {
-                    ForEach(results) { word in
-                        NavigationLink(value: word) {
-                            VStack(alignment: .leading, spacing: 5) {
-                                ViewThatFits(in: .horizontal) {
-                                    HStack(alignment: .firstTextBaseline) { title(for: word) }
-                                    VStack(alignment: .leading) { title(for: word) }
+                    Section {
+                        ForEach(results) { word in
+                            NavigationLink(value: word) {
+                                VStack(alignment: .leading, spacing: 5) {
+                                    ViewThatFits(in: .horizontal) {
+                                        HStack(alignment: .firstTextBaseline) { title(for: word) }
+                                        VStack(alignment: .leading) { title(for: word) }
+                                    }
+                                    if let meaning = word.primaryDefinition {
+                                        Text(meaning.definitionText)
+                                            .font(.subheadline)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(2)
+                                    }
                                 }
-                                if let meaning = word.primaryDefinition {
-                                    Text(meaning.definitionText)
-                                        .font(.subheadline)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(2)
+                                .padding(.vertical, 6)
+                            }
+                            .accessibilityIdentifier("word-" + word.spellingText)
+                        }
+                    } header: {
+                        if sortOrder != .alphabetical && !results.isEmpty {
+                            HStack {
+                                Label("Sorted by \(sortOrder.title)", systemImage: sortOrder.systemImage)
+                                    .font(.caption.weight(.semibold))
+                                    .textCase(nil)
+                                Spacer()
+                                if sortOrder == .random {
+                                    Button("Shuffle", systemImage: "shuffle") {
+                                        withAnimation(.snappy) {
+                                            randomSeed = UInt64.random(in: 1...UInt64.max)
+                                        }
+                                    }
+                                    .font(.caption.weight(.semibold))
+                                    .textCase(nil)
                                 }
                             }
-                            .padding(.vertical, 6)
                         }
-                        .accessibilityIdentifier("word-" + word.spellingText)
                     }
                 }
             }
@@ -123,6 +164,12 @@ struct DictionaryTab: View {
         Text(word.partOfSpeech)
             .font(.subheadline.weight(.medium))
             .foregroundStyle(.tint)
+        if sortOrder.isLengthSort {
+            let count = WordSortOrder.effectiveLength(of: word)
+            Text("\(count) \(count == 1 ? "letter" : "letters")")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+        }
     }
 
     private var welcome: some View {

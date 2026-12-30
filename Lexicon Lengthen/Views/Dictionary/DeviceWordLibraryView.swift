@@ -16,6 +16,8 @@ struct DeviceWordLibraryView: View {
     @Query private var lexiconEntries: [UserLexiconEntry]
 
     @State private var showOnlyNotInLexicon = true
+    @State private var sortOrder: WordSortOrder = .alphabetical
+    @State private var randomSeed: UInt64 = UInt64.random(in: 1...UInt64.max)
     @State private var searchText = ""
     @State private var statusMessage: String?
 
@@ -26,22 +28,15 @@ struct DeviceWordLibraryView: View {
     private var filteredWords: [Word] {
         let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         let members = lexiconIDs
-        return words
-            .filter { word in
-                let matchesSearch = trimmed.isEmpty ||
-                word.spellingText.localizedCaseInsensitiveContains(trimmed) ||
-                word.partOfSpeech.localizedCaseInsensitiveContains(trimmed)
-                let matchesLexicon = !showOnlyNotInLexicon || !members.contains(word.id)
-                return matchesSearch && matchesLexicon
-            }
-            .sorted {
-                let left = $0.spellingText.localizedCaseInsensitiveCompare($1.spellingText)
-                if left != .orderedSame {
-                    return left == .orderedAscending
-                }
-                let right = $0.partOfSpeech.localizedCaseInsensitiveCompare($1.partOfSpeech)
-                return right == .orderedAscending
-            }
+        let matching = words.filter { word in
+            let matchesSearch = trimmed.isEmpty ||
+            word.spellingText.localizedCaseInsensitiveContains(trimmed) ||
+            word.partOfSpeech.localizedCaseInsensitiveContains(trimmed)
+            let matchesLexicon = !showOnlyNotInLexicon || !members.contains(word.id)
+            return matchesSearch && matchesLexicon
+        }
+        let addedDates = sortOrder == .newest ? WordSortOrder.addedDates(from: lexiconEntries) : [:]
+        return sortOrder.sorted(matching, addedDates: addedDates, randomSeed: randomSeed)
     }
 
     var body: some View {
@@ -76,9 +71,16 @@ struct DeviceWordLibraryView: View {
                             VStack(alignment: .leading) {
                                 Text(word.spellingText)
                                     .font(.headline)
-                                Text(word.partOfSpeech)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                HStack(spacing: 6) {
+                                    Text(word.partOfSpeech)
+                                    if sortOrder.isLengthSort {
+                                        let count = WordSortOrder.effectiveLength(of: word)
+                                        Text("· \(count) \(count == 1 ? "letter" : "letters")")
+                                            .monospacedDigit()
+                                    }
+                                }
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                             }
                             Spacer()
                             if members.contains(word.id) {
@@ -100,6 +102,9 @@ struct DeviceWordLibraryView: View {
                     Button("Done") {
                         dismiss()
                     }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    WordSortMenu(sortOrder: $sortOrder, randomSeed: $randomSeed)
                 }
             }
             .safeAreaInset(edge: .top) {

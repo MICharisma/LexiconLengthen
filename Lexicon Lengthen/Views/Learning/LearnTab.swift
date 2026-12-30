@@ -64,7 +64,9 @@ struct LearnTab: View {
         }
         .sheet(item: $session) { ReviewSessionView(session: $0) }
         .sheet(item: $spellingWord) { SpellingPracticeView(word: $0) }
-        .sheet(isPresented: $showingBrowse) { WordBrowseView(words: words) }
+        .sheet(isPresented: $showingBrowse) {
+            WordBrowseView(words: words, addedDates: WordSortOrder.addedDates(from: entries))
+        }
         .alert("Couldn’t add starter words", isPresented: $starterFailed) {
             Button("OK", role: .cancel) {}
         } message: {

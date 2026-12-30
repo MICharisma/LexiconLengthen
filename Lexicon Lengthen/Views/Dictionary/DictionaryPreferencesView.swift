@@ -21,6 +21,8 @@ struct DictionaryPreferencesView: View {
     @Query private var lexiconEntries: [UserLexiconEntry]
 
     @State private var listScope: WordListScope = .lexicon
+    @State private var sortOrder: WordSortOrder = .alphabetical
+    @State private var randomSeed: UInt64 = UInt64.random(in: 1...UInt64.max)
     @State private var searchText = ""
     @State private var editingWord: Word?
     @State private var deletingWord: Word?
@@ -60,14 +62,8 @@ struct DictionaryPreferencesView: View {
             word.spellingText.localizedCaseInsensitiveContains(trimmed) ||
             word.partOfSpeech.localizedCaseInsensitiveContains(trimmed)
         }
-        return filtered.sorted {
-            let left = $0.spellingText.localizedCaseInsensitiveCompare($1.spellingText)
-            if left != .orderedSame {
-                return left == .orderedAscending
-            }
-            let right = $0.partOfSpeech.localizedCaseInsensitiveCompare($1.partOfSpeech)
-            return right == .orderedAscending
-        }
+        let addedDates = sortOrder == .newest ? WordSortOrder.addedDates(from: lexiconEntries) : [:]
+        return sortOrder.sorted(filtered, addedDates: addedDates, randomSeed: randomSeed)
     }
 
     var body: some View {
@@ -185,6 +181,9 @@ struct DictionaryPreferencesView: View {
                     Button("Done") {
                         dismiss()
                     }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    WordSortMenu(sortOrder: $sortOrder, randomSeed: $randomSeed)
                 }
             }
             .searchable(text: $searchText, prompt: "Search lexicon")
